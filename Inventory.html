@@ -93,10 +93,151 @@
 <body>
   <div id="root"></div>
   <script type="text/babel">
-    // 여기에 InventoryApp 전체 컴포넌트 코드를 붙여넣으세요
-    // 페이지에서 복사한 JSX 코드 그대로 사용 가능
-    // 마지막 줄에 렌더링 호출:
-    ReactDOM.createRoot(document.getElementById('root')).render(<InventoryApp />);
-  </script>
-</body>
-</html>
+    const parseNumber = (value) => parseFloat(value) || 0;
+    const normalizeCode = (code) => code.trim().toUpperCase();
+    const displayCode = (code) => code.replace(/^SP_P_/, 'T');
+
+    function StockTable({ items }) {
+      return (
+        <table>
+          <thead>
+            <tr>
+              <th>품목코드</th>
+              <th>수량</th>
+              <th>단가</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item, i) => (
+              <tr key={i}>
+                <td>{displayCode(item.code)}</td>
+                <td>{item.qty}</td>
+                <td>{item.price}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    function OrderForm({ onOrder }) {
+      const [code, setCode] = React.useState('');
+      const [qty, setQty] = React.useState('');
+      const [price, setPrice] = React.useState('');
+
+      return (
+        <div className="form-group">
+          <input placeholder="품목코드" value={code} onChange={(e) => setCode(e.target.value)} />
+          <input placeholder="수량" value={qty} onChange={(e) => setQty(e.target.value)} />
+          <input placeholder="단가" value={price} onChange={(e) => setPrice(e.target.value)} />
+          <button onClick={() => {
+            onOrder({ code: normalizeCode(code), qty: parseNumber(qty), price: parseNumber(price) });
+            setCode(''); setQty(''); setPrice('');
+          }}>입고</button>
+        </div>
+      );
+    }
+
+    function ShipmentForm({ onShip }) {
+      const [code, setCode] = React.useState('');
+      const [qty, setQty] = React.useState('');
+
+      return (
+        <div className="form-group">
+          <input placeholder="품목코드" value={code} onChange={(e) => setCode(e.target.value)} />
+          <input placeholder="수량" value={qty} onChange={(e) => setQty(e.target.value)} />
+          <button className="ship" onClick={() => {
+            onShip({ code: normalizeCode(code), qty: parseNumber(qty) });
+            setCode(''); setQty('');
+          }}>출고</button>
+        </div>
+      );
+    }
+
+    function ListTable({ data, type }) {
+      return (
+        <table>
+          <thead>
+            <tr>
+              <th>품목코드</th>
+              <th>수량</th>
+              {type === 'order' && <th>단가</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((item, i) => (
+              <tr key={i}>
+                <td>{displayCode(item.code)}</td>
+                <td>{item.qty}</td>
+                {type === 'order' && <td>{item.price}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    function InventoryApp() {
+      const [items, setItems] = React.useState([]);
+      const [orders, setOrders] = React.useState([]);
+      const [shipments, setShipments] = React.useState([]);
+      const [activeTab, setActiveTab] = React.useState('order');
+
+      const handleOrder = (order) => {
+        setOrders([...orders, order]);
+        const existing = items.find(i => i.code === order.code);
+        if (existing) {
+          existing.qty += order.qty;
+          existing.price = order.price;
+          setItems([...items]);
+        } else {
+          setItems([...items, { ...order }]);
+        }
+      };
+
+      const handleShip = (shipment) => {
+        setShipments([...shipments, shipment]);
+        const existing = items.find(i => i.code === shipment.code);
+        if (existing) {
+          existing.qty -= shipment.qty;
+          setItems([...items]);
+        }
+      };
+
+      const handleImport = (e) => {
+        const file = e.target.files[0];
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(sheet);
+          const imported = json.map(row => ({
+            code: normalizeCode(row['품목코드']),
+            qty: parseNumber(row['수량']),
+            price: parseNumber(row['단가']),
+          }));
+          setItems(imported);
+        };
+        reader.readAsArrayBuffer(file);
+      };
+
+      const handleExport = () => {
+        const wb = XLSX.utils.book_new();
+        const stockSheet = XLSX.utils.json_to_sheet(items.map(i => ({
+          품목코드: displayCode(i.code),
+          수량: i.qty,
+          단가: i.price,
+        })));
+        const orderSheet = XLSX.utils.json_to_sheet(orders.map(i => ({
+          품목코드: displayCode(i.code),
+          수량: i.qty,
+          단가: i.price,
+        })));
+        const shipSheet = XLSX.utils.json_to_sheet(shipments.map(i => ({
+          품목코드: displayCode(i.code),
+          수량: i.qty,
+        })));
+        XLSX.utils.book_append_sheet(wb, stockSheet, '재고현황');
+        XLSX.utils.book_append_sheet(wb, orderSheet, '입고내역');
+        XLSX.utils.book_append
